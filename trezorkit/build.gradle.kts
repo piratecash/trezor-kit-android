@@ -1,8 +1,5 @@
-import com.google.protobuf.gradle.id
-
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.protobuf)
     id("maven-publish")
 }
 
@@ -34,30 +31,10 @@ kotlin {
     }
 }
 
-protobuf {
-    protoc {
-        artifact = libs.protobuf.protoc.get().toString()
-    }
-    generateProtoTasks {
-        all().forEach { task ->
-            task.builtins {
-                id("java") {
-                    option("lite")
-                }
-                id("kotlin") {
-                    option("lite")
-                }
-            }
-        }
-    }
-}
-
 dependencies {
-    api(libs.protobuf.javalite)
-    api(libs.protobuf.kotlin.lite)
-    implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.timber)
+    api(project(":trezorkit-core"))
 
+    testImplementation(testFixtures(project(":trezorkit-core")))
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -68,13 +45,7 @@ afterEvaluate {
         publications {
             create<MavenPublication>("release") {
                 from(components["release"])
-                groupId = "com.github.piratecash"
-                artifactId = "trezor-kit-android"
-                version = (System.getenv("JITPACK_VERSION")
-                    ?: System.getenv("VERSION")
-                    ?: System.getenv("VERSION_NAME")
-                    ?: System.getenv("PUBLISH_VERSION")
-                    ?: "local")
+                artifactId = "trezorkit"
             }
         }
         repositories {

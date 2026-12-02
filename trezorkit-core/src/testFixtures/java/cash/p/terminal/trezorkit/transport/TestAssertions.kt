@@ -2,7 +2,7 @@ package cash.p.terminal.trezorkit.transport
 
 import org.junit.Assert.fail
 
-internal suspend inline fun <reified T : Throwable> assertSuspendThrows(
+suspend inline fun <reified T : Throwable> assertSuspendThrows(
     crossinline block: suspend () -> Unit,
 ): T {
     try {

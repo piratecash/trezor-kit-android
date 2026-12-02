@@ -28,15 +28,24 @@ open class TrezorTransportException(message: String, cause: Throwable? = null) :
 class TrezorUsbDeviceNotFoundException : TrezorTransportException("No Trezor found. Connect it with a cable.")
 
 /** The user denied Android USB access for the attached Trezor. */
-class TrezorUsbPermissionDeniedException : TrezorUsbPermissionException()
+open class TrezorUsbPermissionDeniedException : TrezorUsbPermissionException()
 
-/** Android could not open an attached, permitted USB device. */
-class TrezorUsbOpenFailedException(cause: Throwable? = null) :
+/** Desktop: the OS denied access to the device node (Linux without the Trezor udev rule). */
+class TrezorUsbOsAccessDeniedException : TrezorUsbPermissionDeniedException()
+
+/** The OS could not open an attached, permitted USB device. */
+open class TrezorUsbOpenFailedException(cause: Throwable? = null) :
     TrezorTransportException("Unable to open USB connection to Trezor device.", cause)
 
-/** The attached device has no usable packet interface, or Android could not claim it. */
-class TrezorUsbInterfaceUnavailableException :
+/** Desktop: no driver usable by the app is bound to the device (Windows without WinUSB). */
+class TrezorUsbDriverMissingException(cause: Throwable? = null) : TrezorUsbOpenFailedException(cause)
+
+/** The attached device has no usable packet interface, or the OS could not claim it. */
+open class TrezorUsbInterfaceUnavailableException :
     TrezorTransportException("Unable to claim a compatible Trezor USB interface.")
+
+/** Desktop: another application holds the Trezor interface (for example Trezor Suite). */
+class TrezorUsbClaimedByOtherAppException : TrezorUsbInterfaceUnavailableException()
 
 /** Acquiring the shared Trezor USB connection exceeded its deadline. */
 class TrezorUsbAcquireTimeoutException :
@@ -52,7 +61,7 @@ class TrezorUsbDisconnectedException : TrezorTransportException("Trezor was disc
 /** A raw channel was used after the coordinator had released its lease. */
 class TrezorUsbStaleChannelException : TrezorTransportException("Trezor USB channel is no longer active.")
 
-/** USB returned a packet fragment even though Trezor wire packets are always exactly 64 bytes. */
+/** The device returned a packet of the wrong size; Trezor wire packets are always exactly 64 bytes. */
 class TrezorUsbShortPacketException(
     operation: String,
     actualSize: Int,

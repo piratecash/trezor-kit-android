@@ -1,25 +1,17 @@
 package cash.p.terminal.trezorkit.transport
 
-import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbManager
-import cash.p.terminal.trezorkit.TrezorNotInitializedException
 import cash.p.terminal.trezorkit.TrezorUsbAcquireTimeoutException
-import cash.p.terminal.trezorkit.TrezorUsbDeviceNotFoundException
 import cash.p.terminal.trezorkit.TrezorUsbDisconnectedException
 import cash.p.terminal.trezorkit.TrezorUsbPermissionDeniedException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Serializes access to the one Android USB connection shared by protobuf and native clients.
+ * Serializes access to the one Trezor USB connection shared by protobuf and native clients.
  */
 class TrezorUsbCoordinator(
-    private val usbManager: UsbManager,
-    private val permissionRequester: UsbPermissionRequester,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val backend: TrezorUsbBackend<*>,
     private val acquireTimeoutMs: Long = DEFAULT_ACQUIRE_TIMEOUT_MS,
 ) {
     init {
@@ -54,17 +46,21 @@ class TrezorUsbCoordinator(
 
     private suspend fun <T> withUsbTransport(
         prompting: Boolean,
-        block: suspend (UsbTrezorTransport) -> T,
-    ): T =
-        withDevice(prompting) { device ->
-            val transport = UsbTrezorTransport(usbManager, device, dispatcher)
-            useTransport(transport) {
+        block: suspend (TrezorUsbTransport) -> T,
+    ): T {
+        acquireMutex(prompting)
+        try {
+            val transport = backend.createPermittedTransport(prompting)
+            return useTransport(transport) {
                 block(transport)
             }
+        } finally {
+            mutex.unlock()
         }
+    }
 
     private suspend fun <T> useTransport(
-        transport: UsbTrezorTransport,
+        transport: TrezorUsbTransport,
         block: suspend () -> T,
     ): T {
         var primaryFailure: Throwable? = null
@@ -82,17 +78,6 @@ class TrezorUsbCoordinator(
         }
     }
 
-    private suspend fun <T> withDevice(prompting: Boolean, block: suspend (UsbDevice) -> T): T {
-        acquireMutex(prompting)
-        try {
-            val device = findDevice()
-            ensurePermission(device, prompting)
-            return block(device)
-        } finally {
-            mutex.unlock()
-        }
-    }
-
     private suspend fun acquireMutex(prompting: Boolean) {
         if (prompting) userOperationWaiters.incrementAndGet()
         try {
@@ -102,35 +87,23 @@ class TrezorUsbCoordinator(
         }
     }
 
-    private fun findDevice(): UsbDevice {
-        val trezorDevices = usbManager.deviceList.values.filter {
-            it.vendorId == UsbTrezorTransport.VENDOR_ID
-        }
-        return trezorDevices.firstOrNull {
-            it.productId == UsbTrezorTransport.PRODUCT_ID_FIRMWARE
-        } ?: if (trezorDevices.any {
-                it.productId == UsbTrezorTransport.PRODUCT_ID_BOOTLOADER
-            }) {
-            throw TrezorNotInitializedException(
-                "Trezor is in bootloader mode. Complete setup on the device.",
-            )
-        } else {
-            throw TrezorUsbDeviceNotFoundException()
-        }
+    private suspend fun <D : Any> TrezorUsbBackend<D>.createPermittedTransport(
+        prompting: Boolean,
+    ): TrezorUsbTransport {
+        val device = findDevice()
+        if (requiresPermissionGrant) ensurePermission(device, prompting)
+        return createTransport(device)
     }
 
-    private suspend fun ensurePermission(device: UsbDevice, prompting: Boolean) {
-        if (usbManager.hasPermission(device)) return
+    private suspend fun <D : Any> TrezorUsbBackend<D>.ensurePermission(device: D, prompting: Boolean) {
+        if (hasPermission(device)) return
         if (!prompting) throw TrezorUsbPermissionDeniedException()
-        val granted = permissionRequester.requestPermission(device)
+        val granted = requestPermission(device)
         if (!isAttached(device)) throw TrezorUsbDisconnectedException()
-        if (!granted || !usbManager.hasPermission(device)) {
+        if (!granted || !hasPermission(device)) {
             throw TrezorUsbPermissionDeniedException()
         }
     }
-
-    private fun isAttached(device: UsbDevice): Boolean =
-        usbManager.deviceList.values.any { it.deviceName == device.deviceName }
 
     companion object {
         const val DEFAULT_ACQUIRE_TIMEOUT_MS = 60_000L

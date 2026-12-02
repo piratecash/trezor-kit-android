@@ -28,11 +28,20 @@ repositories {
 }
 ```
 
-Add the dependency:
+Add the dependency (Android):
 
 ```gradle
 dependencies {
-    implementation 'com.github.piratecash:trezor-kit-android:1.0.0'
+    implementation 'com.github.piratecash.trezor-kit-android:trezorkit:<version>'
+}
+```
+
+A JVM desktop app uses the platform-independent core (client, protocol, coordinator) and plugs in
+its own `TrezorUsbBackend`:
+
+```gradle
+dependencies {
+    implementation 'com.github.piratecash.trezor-kit-android:trezorkit-core:<version>'
 }
 ```
 
