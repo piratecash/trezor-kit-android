@@ -15,5 +15,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "trezor-kit-android"
 
+include(":trezorkit-core")
 include(":trezorkit")
 include(":sample")
