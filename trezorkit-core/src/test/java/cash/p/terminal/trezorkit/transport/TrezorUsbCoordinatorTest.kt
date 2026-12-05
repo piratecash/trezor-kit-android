@@ -11,7 +11,9 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -21,11 +23,13 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.Executors
 
 class TrezorUsbCoordinatorTest {
     private val backend = mockk<TrezorUsbBackend<String>>()
@@ -54,6 +58,24 @@ class TrezorUsbCoordinatorTest {
         assertSame(channel, received)
         coVerify(exactly = 1) { transport.open() }
         verify(exactly = 1) { transport.close() }
+    }
+
+    @Test
+    fun withRawChannel_anyCaller_findsDeviceOnCoordinatorDispatcher() = runTest {
+        val executor = Executors.newSingleThreadExecutor { Thread(it, USB_THREAD) }
+        var searchThread: String? = null
+        every { backend.findDevice() } answers {
+            searchThread = Thread.currentThread().name
+            DEVICE
+        }
+
+        try {
+            TrezorUsbCoordinator(backend, ACQUIRE_TIMEOUT_MS, executor.asCoroutineDispatcher()).withRawChannel {}
+        } finally {
+            executor.shutdown()
+        }
+
+        assertEquals(USB_THREAD, searchThread)
     }
 
     @Test
@@ -202,6 +224,7 @@ class TrezorUsbCoordinatorTest {
                 coordinator(ACQUIRE_TIMEOUT_MS * 10).withRawChannel {}
             }
         }
+        coVerify(exactly = 1) { backend.requestPermission(DEVICE) }
     }
 
     @Test
@@ -313,10 +336,12 @@ class TrezorUsbCoordinatorTest {
     }
 
     private fun coordinator(acquireTimeoutMs: Long = TrezorUsbCoordinator.DEFAULT_ACQUIRE_TIMEOUT_MS) =
-        TrezorUsbCoordinator(backend, acquireTimeoutMs)
+        // Unconfined runs the device search inline, so virtual-time tests keep their timing.
+        TrezorUsbCoordinator(backend, acquireTimeoutMs, Dispatchers.Unconfined)
 
     private companion object {
         const val DEVICE = "test-trezor"
         const val ACQUIRE_TIMEOUT_MS = 10L
+        const val USB_THREAD = "trezor-usb-test"
     }
 }
